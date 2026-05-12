@@ -1,4 +1,4 @@
-module lfsr (
+module lfsr_old (
     input wire clk,
     input wire reset,
     output reg [15:0] next_lfsr

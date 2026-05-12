@@ -5,7 +5,7 @@ module measurement_decision (
 );
 
 
-    assign measurement_result = (random_number < probability[7:0]) ? 1'b0 : 1'b1;
+    assign measurement_result = (random_number < probability) ? 1'b0 : 1'b1;
 
-    
+
 endmodule
