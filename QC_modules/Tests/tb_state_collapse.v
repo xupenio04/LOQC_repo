@@ -1,112 +1,171 @@
-module tb_state_collapse;
+`timescale 1ns/1ps
 
-    // Sinais de entrada
-    reg signed [15:0] q0_real, q0_imag, q1_real, q1_imag;
-    reg measured_value;
-    
-    // Sinais de saída
-    wire [31:0] collapsed_q0, collapsed_q1;
-    
-    // Instância do módulo
-    state_collapse uut (
-        .q0_real(q0_real),
-        .q0_imag(q0_imag),
-        .q1_real(q1_real),
-        .q1_imag(q1_imag),
-        .measured_value(measured_value),
-        .collapsed_q0(collapsed_q0),
-        .collapsed_q1(collapsed_q1)
+module state_collapse_tb;
+
+    parameter NUM_QUBITS = 2;
+    parameter N_STATES   = 2**NUM_QUBITS;  // 4 estados
+
+    reg  [15:0] state_in [0:N_STATES-1];
+    reg  [NUM_QUBITS-1:0] qubit_index;
+    reg  measurement_result;
+    wire [15:0] state_out [0:N_STATES-1];
+
+    state_collapse #(.NUM_QUBITS(NUM_QUBITS)) dut (
+        .state_in            (state_in),
+        .qubit_index         (qubit_index),
+        .measurement_result  (measurement_result),
+        .state_out_normalized(state_out)
     );
-    
-    // Tarefa para testar um caso específico
-    task test_case;
-        input signed [15:0] q0_r, q0_i, q1_r, q1_i;
-        input meas_val;
-        input [31:0] expected_q0, expected_q1;
-        begin
-            q0_real = q0_r;
-            q0_imag = q0_i;
-            q1_real = q1_r;
-            q1_imag = q1_i;
-            measured_value = meas_val;
-            
-            #10;
-            
-            $display("Input: q0=(%d+%di), q1=(%d+%di), measured=%b", 
-                     q0_r, q0_i, q1_r, q1_i, meas_val);
-            $display("Output: collapsed_q0=%h, collapsed_q1=%h", 
-                     collapsed_q0, collapsed_q1);
-            $display("Expected: q0=%h, q1=%h", expected_q0, expected_q1);
-            
-            if (collapsed_q0 === expected_q0 && collapsed_q1 === expected_q1) begin
-                $display("✓ PASS");
-            end else begin
-                $display("✗ FAIL");
-            end
-            $display("-----------------------------------");
-        end
-    endtask
-    
-    initial begin
 
-        $dumpvars(1, tb_state_collapse);
-        $display("=== Testbench for state_collapse ===");
-        $display("Testing quantum state collapse functionality");
-        $display("====================================");
-        
-        // Teste 1: measured_value = 0
-        $display("\n1. measured_value = 0:");
-        test_case(16'sd100, 16'sd200, 16'sd300, 16'sd400, 1'b0, 
-                 {16'd200, 16'd100}, 32'd0);
-        
-        // Teste 2: measured_value = 1
-        $display("\n2. measured_value = 1:");
-        test_case(16'sd100, 16'sd200, 16'sd300, 16'sd400, 1'b1, 
-                 32'd0, {16'd400, 16'd300});
-        
-        // Teste 3: Valores negativos
-        $display("\n3. Negative values:");
-        test_case(-16'sd100, -16'sd50, 16'sd75, -16'sd25, 1'b0, 
-                 {16'hFFCE, 16'hFF9C}, 32'd0); // -50, -100 em complemento de 2
-        
-        // Teste 4: Valores zero
-        $display("\n4. Zero values:");
-        test_case(16'sd0, 16'sd0, 16'sd0, 16'sd0, 1'b1, 
-                 32'd0, 32'd0);
-        
-        // Teste 5: Valores máximos positivos
-        $display("\n5. Maximum positive values:");
-        test_case(16'sd32767, 16'sd32767, 16'sd32767, 16'sd32767, 1'b0, 
-                 {16'h7FFF, 16'h7FFF}, 32'd0);
-        
-        // Teste 6: Valores máximos negativos
-        $display("\n6. Maximum negative values:");
-        test_case(-16'sd32768, -16'sd32768, -16'sd32768, -16'sd32768, 1'b1, 
-                 32'd0, {16'h8000, 16'h8000});
-        
-        // Teste 7: Alternando measured_value
-        $display("\n7. Switching measured_value:");
-        
-        // Primeiro com measured_value = 0
-        q0_real = 16'sd10; q0_imag = 16'sd20;
-        q1_real = 16'sd30; q1_imag = 16'sd40;
-        measured_value = 1'b0;
-        #10;
-        $display("measured=0: q0=%h, q1=%h", collapsed_q0, collapsed_q1);
-        
-        // Depois com measured_value = 1
-        measured_value = 1'b1;
-        #10;
-        $display("measured=1: q0=%h, q1=%h", collapsed_q0, collapsed_q1);
-        
-        $display("\n=== All tests completed ===");
-        $finish;
+    task reset_states;
+        integer k;
+    begin
+        for (k = 0; k < N_STATES; k = k + 1)
+            state_in[k] = 16'h0000;
     end
-    
-    // Monitor para acompanhar mudanças
+    endtask
+
+    // Mostra os 4 estados de saída
+    task show_result;
+        input [127:0] label;
+    begin
+        $display("  [%s]", label);
+        $display("    |00>: real=%4d imag=%4d",
+            $signed(state_out[0][15:8]), $signed(state_out[0][7:0]));
+        $display("    |01>: real=%4d imag=%4d",
+            $signed(state_out[1][15:8]), $signed(state_out[1][7:0]));
+        $display("    |10>: real=%4d imag=%4d",
+            $signed(state_out[2][15:8]), $signed(state_out[2][7:0]));
+        $display("    |11>: real=%4d imag=%4d",
+            $signed(state_out[3][15:8]), $signed(state_out[3][7:0]));
+    end
+    endtask
+
+    // Verifica se um estado específico foi zerado ou não
+    task check_state;
+        input integer idx;
+        input expect_zero;    // 1 = esperamos zero, 0 = esperamos não-zero
+        input [127:0] label;
+    begin
+        if (expect_zero) begin
+            if (state_out[idx] === 16'h0000)
+                $display("    CHECK |%0d>: zerado        OK", idx);
+            else
+                $display("    CHECK |%0d>: NAO zerado    ERRO (got %h)", idx, state_out[idx]);
+        end else begin
+            if (state_out[idx] !== 16'h0000)
+                $display("    CHECK |%0d>: nao-zero      OK", idx);
+            else
+                $display("    CHECK |%0d>: deveria ser nao-zero  ERRO", idx);
+        end
+    end
+    endtask
+
     initial begin
-        $monitor("Time: %0t | measured=%b | q0=%h | q1=%h", 
-                 $time, measured_value, collapsed_q0, collapsed_q1);
+        $display("==========================================================");
+        $display(" Testbench state_collapse  NUM_QUBITS=%0d", NUM_QUBITS);
+        $display(" Formato estado: [15:8]=real  [7:0]=imag");
+        $display("==========================================================");
+
+        // --------------------------------------------------
+        // Caso 1: superposição uniforme, medir qubit[0]=0
+        // |00> |01> |10> |11> com amplitude igual (64,0)
+        // qubit[0]=0 → mantém |00> e |10>, zera |01> e |11>
+        // --------------------------------------------------
+        $display("--- Caso 1: uniforme, medir qubit[0]=0 ---");
+        reset_states;
+        state_in[0] = {8'sd64, 8'sd0};  // |00>
+        state_in[1] = {8'sd64, 8'sd0};  // |01>
+        state_in[2] = {8'sd64, 8'sd0};  // |10>
+        state_in[3] = {8'sd64, 8'sd0};  // |11>
+        qubit_index = 0; measurement_result = 0; #10;
+        show_result("apos colapso");
+        check_state(0, 0, "");  // |00> mantido
+        check_state(1, 1, "");  // |01> zerado
+        check_state(2, 0, "");  // |10> mantido
+        check_state(3, 1, "");  // |11> zerado
+
+        // --------------------------------------------------
+        // Caso 2: mesma superposição, medir qubit[0]=1
+        // mantém |01> e |11>, zera |00> e |10>
+        // --------------------------------------------------
+        $display("--- Caso 2: uniforme, medir qubit[0]=1 ---");
+        reset_states;
+        state_in[0] = {8'sd64, 8'sd0};
+        state_in[1] = {8'sd64, 8'sd0};
+        state_in[2] = {8'sd64, 8'sd0};
+        state_in[3] = {8'sd64, 8'sd0};
+        qubit_index = 0; measurement_result = 1; #10;
+        show_result("apos colapso");
+        check_state(0, 1, "");  // |00> zerado
+        check_state(1, 0, "");  // |01> mantido
+        check_state(2, 1, "");  // |10> zerado
+        check_state(3, 0, "");  // |11> mantido
+
+        // --------------------------------------------------
+        // Caso 3: superposição uniforme, medir qubit[1]=0
+        // qubit[1]=0 → mantém |00> e |01>, zera |10> e |11>
+        // --------------------------------------------------
+        $display("--- Caso 3: uniforme, medir qubit[1]=0 ---");
+        reset_states;
+        state_in[0] = {8'sd64, 8'sd0};
+        state_in[1] = {8'sd64, 8'sd0};
+        state_in[2] = {8'sd64, 8'sd0};
+        state_in[3] = {8'sd64, 8'sd0};
+        qubit_index = 1; measurement_result = 0; #10;
+        show_result("apos colapso");
+        check_state(0, 0, "");  // |00> mantido
+        check_state(1, 0, "");  // |01> mantido
+        check_state(2, 1, "");  // |10> zerado
+        check_state(3, 1, "");  // |11> zerado
+
+        // --------------------------------------------------
+        // Caso 4: estado de Bell |00>+|11>
+        // medir qubit[0]=0 → só |00> sobrevive
+        // após normalização: |00> deve ter amplitude máxima
+        // --------------------------------------------------
+        $display("--- Caso 4: Bell |00>+|11>, medir qubit[0]=0 ---");
+        reset_states;
+        state_in[0] = {8'sd90, 8'sd0};  // |00>
+        state_in[3] = {8'sd90, 8'sd0};  // |11>
+        qubit_index = 0; measurement_result = 0; #10;
+        show_result("apos colapso e normalizacao");
+        check_state(0, 0, "");  // |00> mantido e normalizado
+        check_state(1, 1, "");  // |01> zerado
+        check_state(2, 1, "");  // |10> zerado
+        check_state(3, 1, "");  // |11> zerado
+
+        // --------------------------------------------------
+        // Caso 5: Bell |00>+|11>, medir qubit[0]=1
+        // só |11> sobrevive, normalizado
+        // --------------------------------------------------
+        $display("--- Caso 5: Bell |00>+|11>, medir qubit[0]=1 ---");
+        reset_states;
+        state_in[0] = {8'sd90, 8'sd0};
+        state_in[3] = {8'sd90, 8'sd0};
+        qubit_index = 0; measurement_result = 1; #10;
+        show_result("apos colapso e normalizacao");
+        check_state(0, 1, "");  // |00> zerado
+        check_state(1, 1, "");  // |01> zerado
+        check_state(2, 1, "");  // |10> zerado
+        check_state(3, 0, "");  // |11> mantido e normalizado
+
+        // --------------------------------------------------
+        // Caso 6: estado puro |10>, medir qubit[1]=1
+        // já está colapsado — deve manter |10> normalizado
+        // --------------------------------------------------
+        $display("--- Caso 6: puro |10>, medir qubit[1]=1 ---");
+        reset_states;
+        state_in[2] = {8'sd64, 8'sd0};  // |10>
+        qubit_index = 1; measurement_result = 1; #10;
+        show_result("apos colapso e normalizacao");
+        check_state(0, 1, "");
+        check_state(1, 1, "");
+        check_state(2, 0, "");  // |10> mantido
+        check_state(3, 1, "");
+
+        $display("==========================================================");
+        $finish;
     end
 
 endmodule

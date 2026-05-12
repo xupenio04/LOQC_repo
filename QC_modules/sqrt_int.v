@@ -1,11 +1,14 @@
-module sqrt_int #(parameter WIDTH=8) (      // width of radicand
+// ============================================================
+// 16-bit integer square root (non‑restoring algorithm)
+// ============================================================
+module sqrt_int #(parameter WIDTH = 16) (     // width of radicand
     input wire clk,
-    input wire start,             // start signal
-    output reg busy,              // calculation in progress
-    output reg valid,             // root and rem are valid
-    input wire [WIDTH-1:0] rad,   // radicand
-    output reg [WIDTH-1:0] root,  // root
-    output reg [WIDTH-1:0] rem    // remainder
+    input wire start,            // start signal
+    output reg busy,             // calculation in progress
+    output reg valid,            // root and rem are valid
+    input wire [WIDTH-1:0] rad,  // radicand
+    output reg [WIDTH-1:0] root, // root
+    output reg [WIDTH-1:0] rem   // remainder
 );
 
     reg [WIDTH-1:0] x, x_next;    
@@ -13,23 +16,23 @@ module sqrt_int #(parameter WIDTH=8) (      // width of radicand
     reg [WIDTH+1:0] ac, ac_next;  
     reg [WIDTH+1:0] test_res;     
 
-    localparam ITER = WIDTH >> 1;
-    reg [$clog2(ITER)-1:0] i;     // NOTE: requires Verilog-2005+
+    localparam ITER = WIDTH >> 1;           // number of iterations = 8 for WIDTH=16
+    reg [$clog2(ITER)-1:0] i;               // loop counter (3 bits for 8 iterations)
 
-    // Combinational logic
+    // Combinational logic: one iteration of the non‑restoring algorithm
     always @(*) begin
         test_res = ac - {q, 2'b01};
 
-        if (test_res[WIDTH+1] == 0) begin
+        if (test_res[WIDTH+1] == 0) begin    // subtraction did not underflow
             {ac_next, x_next} = {test_res[WIDTH-1:0], x, 2'b0};
             q_next = {q[WIDTH-2:0], 1'b1};
-        end else begin
+        end else begin                      // subtraction underflow → restore
             {ac_next, x_next} = {ac[WIDTH-1:0], x, 2'b0};
             q_next = q << 1;
         end
     end
 
-    // Sequential logic
+    // Sequential logic: control FSM
     always @(posedge clk) begin
         if (start) begin
             busy <= 1'b1;

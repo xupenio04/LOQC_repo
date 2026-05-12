@@ -1,131 +1,138 @@
 `timescale 1ns/1ps
 
-module tb_probability_calculator;
+module probability_calculator_tb;
 
-    // Paramètres
-    localparam NUM_QUBITS = 1;
-    
-    // Entrées
-    reg signed [7:0] real_part;
-    reg signed [7:0] imag_part;
-    
-    // Sortie
-    wire [15:0] prob_qubit;
-    
-    // DUT – Device Under Test
-    probability_calculator #(
-        .NUM_QUBITS(NUM_QUBITS)
-    ) dut (
-        .real_part(real_part),
-        .imag_part(imag_part),
-        .prob_qubit(prob_qubit)
+    parameter NUM_QUBITS = 2;
+    parameter N_STATES   = 2**NUM_QUBITS;  // 4 estados
+
+    reg  [15:0] state_in [0:N_STATES-1];
+    reg  [NUM_QUBITS-1:0] qubit_index;
+    wire [15:0] prob_zero;
+    wire [15:0] prob_one;
+
+    probability_calculator #(.NUM_QUBITS(NUM_QUBITS)) dut (
+        .state_in    (state_in),
+        .qubit_index (qubit_index),
+        .prob_zero   (prob_zero),
+        .prob_one    (prob_one)
     );
-    
-    // Procédure pour afficher les résultats
-    task print_result;
-        input signed [7:0] re, im;
-        input [15:0] expected;
-        begin
-            $display("real = %0d (%0h), imag = %0d (%0h) -> prob = %0d (%0h) [expected = %0d (%0h)]",
-                     re, re, im, im, prob_qubit, prob_qubit, expected, expected);
-            if (prob_qubit !== expected)
-                $display("  ERREUR: Résultat incorrect!");
-        end
+
+    // Zera todos os estados
+    task reset_states;
+        integer k;
+    begin
+        for (k = 0; k < N_STATES; k = k + 1)
+            state_in[k] = 16'h0000;
+    end
     endtask
-    
-    // Procédure pour calculer la probabilité attendue
-    function [15:0] expected_prob;
-        input signed [7:0] re, im;
-        reg signed [15:0] re_sq, im_sq;
-        begin
-            re_sq = re * re;
-            im_sq = im * im;
-            expected_prob = re_sq + im_sq;
-        end
-    endfunction
-    
+
+    // Aplica e mostra resultado
+    // exp_zero e exp_one em escala Q8 (128 = 100%)
+    task apply;
+        input [NUM_QUBITS-1:0] qidx;
+        input [15]             exp_zero;
+        input [15:0]           exp_one;
+        input [127:0]          label;
+    begin
+        qubit_index = qidx;
+        #10;
+        $display("[%s]  qubit=%0d | P(0)=%3d/128 P(1)=%3d/128 (esp %3d/%3d) | %s",
+            label, qidx,
+            prob_zero, prob_one,
+            exp_zero, exp_one,
+            (prob_zero === exp_zero && prob_one === exp_one) ? "OK" : "ERRO");
+    end
+    endtask
+
     initial begin
-        $display("\n===== TEST DU MODULE probability_calculator =====\n");
-        
-        // Test 1: Partie réelle nulle, partie imaginaire nulle
-        $display("Test 1: Cas nul");
-        real_part = 0;
-        imag_part = 0;
-        #10 print_result(real_part, imag_part, 16'd0);
-        
-        // Test 2: Partie réelle positive, partie imaginaire nulle
-        $display("\nTest 2: Partie réelle seulement");
-        real_part = 64;
-        imag_part = 0;
-        #10 print_result(real_part, imag_part, expected_prob(64, 0));
-        
-        // Test 3: Partie réelle nulle, partie imaginaire positive
-        $display("\nTest 3: Partie imaginaire seulement");
-        real_part = 0;
-        imag_part = 64;
-        #10 print_result(real_part, imag_part, expected_prob(0, 64));
-        
-        // Test 4: Parties réelle et imaginaire positives
-        $display("\nTest 4: Parties positives");
-        real_part = 50;
-        imag_part = 30;
-        #10 print_result(real_part, imag_part, expected_prob(50, 30));
-        
-        // Test 5: Parties réelle et imaginaire négatives
-        $display("\nTest 5: Parties négatives");
-        real_part = -50;
-        imag_part = -30;
-        #10 print_result(real_part, imag_part, expected_prob(-50, -30));
-        
-        // Test 6: Partie réelle négative, partie imaginaire positive
-        $display("\nTest 6: Signes mixtes 1");
-        real_part = -40;
-        imag_part = 60;
-        #10 print_result(real_part, imag_part, expected_prob(-40, 60));
-        
-        // Test 7: Partie réelle positive, partie imaginaire négative
-        $display("\nTest 7: Signes mixtes 2");
-        real_part = 70;
-        imag_part = -20;
-        #10 print_result(real_part, imag_part, expected_prob(70, -20));
-        
-        // Test 8: Valeurs maximales
-        $display("\nTest 8: Valeurs maximales");
-        real_part = 127;
-        imag_part = 127;
-        #10 print_result(real_part, imag_part, expected_prob(127, 127));
-        
-        // Test 9: Valeurs minimales
-        $display("\nTest 9: Valeurs minimales");
-        real_part = -128;
-        imag_part = -128;
-        #10 print_result(real_part, imag_part, expected_prob(-128, -128));
-        
-        // Test 10: Petites valeurs
-        $display("\nTest 10: Petites valeurs");
-        real_part = 3;
-        imag_part = 4;
-        #10 print_result(real_part, imag_part, expected_prob(3, 4));
-        
-        // Test 11: Valeur réelle max, imaginaire nulle
-        $display("\nTest 11: Réel max");
-        real_part = 127;
-        imag_part = 0;
-        #10 print_result(real_part, imag_part, expected_prob(127, 0));
-        
-        // Test 12: Valeur réelle nulle, imaginaire min
-        $display("\nTest 12: Imaginaire min");
-        real_part = 0;
-        imag_part = -128;
-        #10 print_result(real_part, imag_part, expected_prob(0, -128));
-        
-        $display("\n===== FIN DES TESTS =====\n");
+        $display("============================================================");
+        $display(" Testbench probability_calculator  NUM_QUBITS=%0d", NUM_QUBITS);
+        $display(" Escala Q8: 128 = 100%,  64 = 50%,  0 = 0%");
+        $display("============================================================");
+
+        // ----------------------------------------------------
+        // Caso 1: |00> puro  → qubit[0]=0 com 100%, qubit[1]=0 com 100%
+        // state_in[0]=(90,0), demais zero
+        // índice:  i=0 → bits "00"
+        // ----------------------------------------------------
+        $display("--- Caso 1: estado puro |00> ---");
+        reset_states;
+        state_in[0] = {8'sd90, 8'sd0};   // |00>
+
+        apply(0, 128,   0, "|00> qubit[0]");  // qubit[0]=0 → 100%
+        apply(1, 128,   0, "|00> qubit[1]");  // qubit[1]=0 → 100%
+
+        // ----------------------------------------------------
+        // Caso 2: |11> puro  → qubit[0]=1 com 100%, qubit[1]=1 com 100%
+        // state_in[3]=(90,0), demais zero
+        // índice:  i=3 → bits "11"
+        // ----------------------------------------------------
+        $display("--- Caso 2: estado puro |11> ---");
+        reset_states;
+        state_in[3] = {8'sd90, 8'sd0};   // |11>
+
+        apply(0,   0, 128, "|11> qubit[0]");  // qubit[0]=1 → 100%
+        apply(1,   0, 128, "|11> qubit[1]");  // qubit[1]=1 → 100%
+
+        // ----------------------------------------------------
+        // Caso 3: |10> puro → qubit[0]=0, qubit[1]=1
+        // state_in[2]=(90,0)
+        // índice:  i=2 → bits "10"
+        // ----------------------------------------------------
+        $display("--- Caso 3: estado puro |10> ---");
+        reset_states;
+        state_in[2] = {8'sd90, 8'sd0};   // |10>
+
+        apply(0, 128,   0, "|10> qubit[0]");  // qubit[0]=0 → 100%
+        apply(1,   0, 128, "|10> qubit[1]");  // qubit[1]=1 → 100%
+
+        // ----------------------------------------------------
+        // Caso 4: superposição |00> + |11>  (estado de Bell)
+        // amplitudes iguais → cada qubit tem 50/50
+        // state_in[0]=(64,0), state_in[3]=(64,0)
+        // ----------------------------------------------------
+        $display("--- Caso 4: Bell state |00>+|11> ---");
+        reset_states;
+        state_in[0] = {8'sd64, 8'sd0};
+        state_in[3] = {8'sd64, 8'sd0};
+
+        apply(0,  64,  64, "Bell qubit[0]");  // 50/50
+        apply(1,  64,  64, "Bell qubit[1]");  // 50/50
+
+        // ----------------------------------------------------
+        // Caso 5: superposição uniforme |+>|+>
+        // todos os 4 estados com amplitude igual (64,0)
+        // → todos os qubits com 50/50
+        // ----------------------------------------------------
+        $display("--- Caso 5: superposicao uniforme |+>|+> ---");
+        reset_states;
+        state_in[0] = {8'sd64, 8'sd0};
+        state_in[1] = {8'sd64, 8'sd0};
+        state_in[2] = {8'sd64, 8'sd0};
+        state_in[3] = {8'sd64, 8'sd0};
+
+        apply(0,  64,  64, "|+>|+> qubit[0]");
+        apply(1,  64,  64, "|+>|+> qubit[1]");
+
+        // ----------------------------------------------------
+        // Caso 6: assimétrico — qubit[0]=1 com 80%, qubit[0]=0 com 20%
+        // |01> com amplitude 90, |11> com amplitude 45
+        // P(q0=1) ∝ 90²+45² = 8100+2025 = 10125
+        // P(q0=0) ∝ 0
+        // Opa — para ter 80/20 precisa de |00> ou |10> também
+        // |00>=45, |01>=90  → P(q0=0)∝45²=2025, P(q0=1)∝90²=8100
+        // total=10125 → P(0)=2025*128/10125=25, P(1)=8100*128/10125=102
+        // ----------------------------------------------------
+        $display("--- Caso 6: assimetrico ~20%/80% em qubit[0] ---");
+        reset_states;
+        state_in[0] = {8'sd45, 8'sd0};   // |00> → qubit[0]=0
+        state_in[1] = {8'sd90, 8'sd0};   // |01> → qubit[0]=1
+
+        apply(0,  25, 102, "assim qubit[0]");  // ~20% / ~80%
+        apply(1, 128,   0, "assim qubit[1]");  // qubit[1]=0 em ambos → 100%
+
+        $display("============================================================");
         $finish;
     end
-    
-    // Surveillance des changements
-    always @(prob_qubit) begin
-        $display("T=%0t: prob_qubit = %0d", $time, prob_qubit);
-    end
-    
+
 endmodule
