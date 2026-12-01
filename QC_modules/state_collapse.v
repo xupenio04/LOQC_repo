@@ -4,7 +4,7 @@ module state_collapse #(parameter NUM_QUBITS = 1) (
     input  wire [15:0]           state_in  [0:2**NUM_QUBITS-1],
     input  wire [NUM_QUBITS-1:0] qubit_index,
     input  wire                  measurement_result,
-    output wire [15:0]           state_out_normalized [0:2**NUM_QUBITS-1]  // ✅ wire
+    output wire [15:0]           state_out_normalized [0:2**NUM_QUBITS-1]  
 );
 
     localparam N_STATES = 2**NUM_QUBITS;
@@ -27,7 +27,7 @@ module state_collapse #(parameter NUM_QUBITS = 1) (
     normalized_state #(.NUM_QUBITS(NUM_QUBITS)) norm_inst (
         .state_in  (state_out),
         .state_out (state_out_normalized),
-        .norm_out  ()  // ignoramos a norma para este módulo
+        .norm_out  ()  
     );
 
 endmodule
@@ -40,7 +40,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
 
     localparam N_STATES = 2**NUM_QUBITS;
 
-    // ✅ 16 bits por estado: máx = 127²+127² = 32258, cabe em 16 bits
     wire [15:0] norm_sq [0:N_STATES-1];
 
     genvar i;
@@ -54,10 +53,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
         end
     endgenerate
 
-    // ✅ Soma em árvore explícita com largura suficiente
-    // Máx por estado = 32258; N_STATES estados → precisa de log2(N_STATES)+16 bits
-    // Para NUM_QUBITS <= 8 (256 estados): 16 + 8 = 24 bits é seguro
-    // Usamos 32 bits para folga
     wire [31:0] norm_sum;
     wire [31:0] norm_sq_ext [0:N_STATES-1];
 
@@ -68,7 +63,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
         end
     endgenerate
 
-    // Soma sequencial com wires intermediários (sem múltiplos drivers)
     wire [31:0] partial_sum [0:N_STATES];
     assign partial_sum[0] = 32'b0;
 
@@ -81,7 +75,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
 
     assign norm_sum = partial_sum[N_STATES];
 
-    // ✅ sqrt com WIDTH=32, root=32 bits
     wire [31:0] norm_root;
 
     sqrt_int_comb #(.WIDTH(32)) sqrt_inst (

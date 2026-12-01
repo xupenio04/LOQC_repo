@@ -1,127 +1,216 @@
-module quantum_state_memory_tb();
-    parameter N_QUBITS = 2;
-    parameter STATE_SIZE = 2**N_QUBITS;
-    parameter WIDTH = 8;
-    
-    reg clk, reset, write_en;
-    reg [STATE_SIZE*WIDTH*2-1:0] state_in;
-    wire [STATE_SIZE*WIDTH*2-1:0] state_out;
-    
-    // Instância do módulo
+`timescale 1ns/1ps
+
+module quantum_state_memory_tb;
+
+    localparam NUM_QUBITS = 3;
+    localparam MEM_DEPTH  = 16;
+    localparam DIM        = 2**NUM_QUBITS;
+    localparam ADDR_W     = $clog2(MEM_DEPTH);
+
+    reg                  clk;
+    reg                  rst;
+    reg                  write_en;
+    reg  [15:0]          state_in  [0:DIM-1];
+    reg  [ADDR_W-1:0]    read_addr;
+    wire [15:0]          state_out [0:DIM-1];
+    wire [ADDR_W-1:0]    write_ptr;
+    wire                 full;
+
     quantum_state_memory #(
-        .N_QUBITS(N_QUBITS),
-        .WIDTH(WIDTH)
+        .NUM_QUBITS(NUM_QUBITS),
+        .MEM_DEPTH (MEM_DEPTH)
     ) dut (
-        .clk(clk),
-        .reset(reset),
-        .write_en(write_en),
-        .state_in(state_in),
-        .state_out(state_out)
+        .clk       (clk),
+        .rst       (rst),
+        .write_en  (write_en),
+        .state_in  (state_in),
+        .read_addr (read_addr),
+        .state_out (state_out),
+        .write_ptr (write_ptr),
+        .full      (full)
     );
-    
-    // Geração de clock
-    initial begin
-        clk = 0;
-        forever #5 clk = ~clk;
-    end
-    
-    
-    task display_state;
-        input [STATE_SIZE*WIDTH*2-1:0] state;
-        integer i;
-        reg [WIDTH-1:0] real_part, imag_part;
+
+    initial clk = 0;
+    always #5 clk = ~clk;
+
+    integer i;
+    integer errors;
+    reg [15:0] expected [0:MEM_DEPTH-1][0:DIM-1];
+    reg [ADDR_W-1:0] ptr_before;
+
+    // Preenche state_in: elemento[i] = base + i
+    task fill_state;
+        input [15:0] base;
+        integer k;
         begin
-            for (i = 0; i < STATE_SIZE; i = i + 1) begin
-                real_part = state[i * WIDTH * 2 +: WIDTH];
-                imag_part = state[i * WIDTH * 2 + WIDTH +: WIDTH];
-                $write("|%0d> = %0d + %0di, ", i, $signed(real_part), $signed(imag_part));
-            end
-            $display("");
+            for (k = 0; k < DIM; k = k + 1)
+                state_in[k] = base + k;
         end
     endtask
-    
-    // Testes
+
+    // Salva state_in em expected[slot]
+    task save_expected;
+        input integer slot;
+        integer k;
+        begin
+            for (k = 0; k < DIM; k = k + 1)
+                expected[slot][k] = state_in[k];
+        end
+    endtask
+
+    // Lê slot e compara com expected
+    task check_state;
+        input integer slot;
+        integer k;
+        reg ok;
+        begin
+            read_addr = slot;
+            #1;
+            ok = 1;
+            for (k = 0; k < DIM; k = k + 1)
+                if (state_out[k] !== expected[slot][k]) begin
+                    $display("  ERRO slot=%0d [%0d] got=0x%04h exp=0x%04h",
+                             slot, k, state_out[k], expected[slot][k]);
+                    ok = 0;
+                    errors = errors + 1;
+                end
+            if (ok) $display("  OK   slot=%0d", slot);
+        end
+    endtask
+
+    task apply_reset;
+        begin
+            rst = 1; write_en = 0;
+            @(posedge clk); #1;
+            @(posedge clk); #1;
+            rst = 0;
+        end
+    endtask
+
     initial begin
+        errors    = 0;
+        rst       = 1;
+        write_en  = 0;
+        read_addr = 0;
+        fill_state(16'h0000);
 
-        $dumpfile("quantum_state_memory_tb.vcd");
-        $dumpvars(1, quantum_state_memory_tb);
+        // --------------------------------------------------
+        // T1: Reset
+        // --------------------------------------------------
+        $display("\n=== T1: Reset ===");
+        apply_reset();
+        if (write_ptr === 0 && full === 0)
+            $display("  OK   write_ptr=0, full=0");
+        else begin
+            $display("  ERRO write_ptr=%0d full=%0b", write_ptr, full);
+            errors = errors + 1;
+        end
 
-        $display("=== TESTBENCH PARA QUANTUM STATE MEMORY ===");
-        $display("N_QUBITS: %0d, STATE_SIZE: %0d, WIDTH: %0d", N_QUBITS, STATE_SIZE, WIDTH);
-        $display("Tamanho do barramento: %0d bits", STATE_SIZE*WIDTH*2);
-        
-        // Inicialização
-        reset = 1;  // Reset inativo (nível alto)
+        // --------------------------------------------------
+        // T2: Escrita sequencial de 4 estados
+        // --------------------------------------------------
+        $display("\n=== T2: Escrita sequencial (4 estados) ===");
+        for (i = 0; i < 4; i = i + 1) begin
+            fill_state(i * 16'h0010);
+            save_expected(i);
+            write_en = 1;
+            @(posedge clk); #1;
+            write_en = 0;
+            $display("  Pulso %0d -> write_ptr=%0d full=%0b", i+1, write_ptr, full);
+        end
+
+        // --------------------------------------------------
+        // T3: Leitura dos 4 estados
+        // --------------------------------------------------
+        $display("\n=== T3: Leitura dos 4 estados ===");
+        for (i = 0; i < 4; i = i + 1)
+            check_state(i);
+
+        // --------------------------------------------------
+        // T4: write_en=0 não avança ponteiro
+        // --------------------------------------------------
+        $display("\n=== T4: write_en=0 nao avanca ponteiro ===");
+        ptr_before = write_ptr;
         write_en = 0;
-        state_in = 0;
-        #10;
-        
-        // Teste 1: Reset
-        $display("\n1. Teste de Reset");
-        reset = 0;  // Ativar reset (nível baixo)
-        #10;
-        reset = 1;  // Desativar reset
-        #10;
-        $write("Estado após reset: ");
-        display_state(state_out);
-        
-        // Teste 2: Escrita simples
-        $display("\n2. Teste de Escrita Simples");
-        state_in = 64'h0102_0304_0506_0708; // Estado de teste
+        repeat(4) @(posedge clk);
+        #1;
+        if (write_ptr === ptr_before)
+            $display("  OK   ponteiro estavel (ptr=%0d)", write_ptr);
+        else begin
+            $display("  ERRO ponteiro mudou para %0d", write_ptr);
+            errors = errors + 1;
+        end
+
+        // --------------------------------------------------
+        // T5: Enche memória até full
+        // --------------------------------------------------
+        $display("\n=== T5: Encher ate full ===");
+        for (i = 4; i < MEM_DEPTH; i = i + 1) begin
+            fill_state(i * 16'h0010);
+            save_expected(i);
+            write_en = 1;
+            @(posedge clk); #1;
+            write_en = 0;
+        end
+        if (full)
+            $display("  OK   full=1 apos %0d escritas", MEM_DEPTH);
+        else begin
+            $display("  ERRO full ainda 0");
+            errors = errors + 1;
+        end
+
+        // --------------------------------------------------
+        // T6: Escrita bloqueada com full
+        // --------------------------------------------------
+        $display("\n=== T6: Escrita bloqueada (full=1) ===");
+        fill_state(16'hDEAD);
         write_en = 1;
-        #10;
+        @(posedge clk); #1;
         write_en = 0;
-        $write("Estado escrito: ");
-        display_state(state_in);
-        $write("Estado lido:    ");
-        display_state(state_out);
-        
-        // Teste 3: Escrita com números negativos
-        $display("\n3. Teste com Números Negativos");
-        state_in = 64'hFFFE_FDFC_FBFA_F9F8; // Todos negativos
-        write_en = 1;
-        #10;
-        write_en = 0;
-        $write("Estado escrito: ");
-        display_state(state_in);
-        $write("Estado lido:    ");
-        display_state(state_out);
-        
-        // Teste 4: Escrita com write_en desabilitado
-        $display("\n4. Teste com Write Enable Desabilitado");
-        state_in = 64'h1111_2222_3333_4444; // Novo estado
-        write_en = 0; // Não deve escrever
-        #10;
-        $write("Tentativa de escrever: ");
-        display_state(state_in);
-        $write("Estado mantido:        ");
-        display_state(state_out);
-        
-       
-        $display("\n5. Teste de Reset Durante Operação");
-        state_in = 64'hAAAA_BBBB_CCCC_DDDD;
-        write_en = 1;
-        #5;
-        reset = 0; 
-        #5;
-        reset = 1;
-        #10;
-        $write("Estado após reset: ");
-        display_state(state_out);
-        
-       
-        $display("\n6. Teste com Estado Quântico Realista");
-       
-        state_in = {8'h00, 8'hB5, 8'hB5, 8'h00, 8'h00, 8'hB5, 8'hB5, 8'h00};
-        write_en = 1;
-        #10;
-        write_en = 0;
-        $display("Estado de Bell realista escrito");
-        $write("Estado: ");
-        display_state(state_out);
-        
-        $display("\n=== TODOS OS TESTES CONCLUÍDOS ===");
-        #10;
+        check_state(MEM_DEPTH - 1);
+
+        // --------------------------------------------------
+        // T7: Reset limpa full e ponteiro
+        // --------------------------------------------------
+        $display("\n=== T7: Reset apos full ===");
+        apply_reset();
+        if (write_ptr === 0 && full === 0)
+            $display("  OK   write_ptr=0, full=0");
+        else begin
+            $display("  ERRO write_ptr=%0d full=%0b", write_ptr, full);
+            errors = errors + 1;
+        end
+
+        // --------------------------------------------------
+        // T8: Reescrita completa após reset
+        // --------------------------------------------------
+        $display("\n=== T8: Reescrita completa apos reset ===");
+        for (i = 0; i < MEM_DEPTH; i = i + 1) begin
+            fill_state(16'hB000 + i * 16'h0008);
+            save_expected(i);
+            write_en = 1;
+            @(posedge clk); #1;
+            write_en = 0;
+        end
+        for (i = 0; i < MEM_DEPTH; i = i + 1)
+            check_state(i);
+
+        // --------------------------------------------------
+        // Resultado
+        // --------------------------------------------------
+        $display("\n==========================================");
+        if (errors == 0)
+            $display("  TODOS OS TESTES PASSARAM  (erros=0)");
+        else
+            $display("  FALHAS: %0d erro(s) detectado(s)", errors);
+        $display("==========================================\n");
+
         $finish;
     end
+
+    initial begin
+        $dumpfile("quantum_state_memory_tb.vcd");
+        $dumpvars(0, quantum_state_memory_tb);
+    end
+
 endmodule

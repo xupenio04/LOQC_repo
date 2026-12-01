@@ -5,15 +5,12 @@ module probability_calculator #(
 )(
     input  wire [15:0]           state_in    [0:2**NUM_QUBITS-1],
     input  wire [NUM_QUBITS-1:0] qubit_index,
-    output wire [15:0]           prob_zero,   // P(qubit = 0), escala Q8 (128 = 1.0)
-    output wire [15:0]           prob_one     // P(qubit = 1), escala Q8 (128 = 1.0)
+    output wire [15:0]           prob_zero,  
+    output wire [15:0]           prob_one     
 );
 
     localparam N_STATES = 2**NUM_QUBITS;
 
-    // ----------------------------------------------------------
-    // Passo 1: calcula |state_i|² para cada estado
-    // ----------------------------------------------------------
     wire [15:0] norm_sq [0:N_STATES-1];
 
     genvar i;
@@ -27,12 +24,7 @@ module probability_calculator #(
         end
     endgenerate
 
-    // ----------------------------------------------------------
-    // Passo 2: separa estados onde bit qubit_index == 0 ou == 1
-    // e acumula as normas ao quadrado em cada grupo
-    // ----------------------------------------------------------
 
-    // Acumuladores parciais: um nó por estado
     wire [31:0] acc_zero [0:N_STATES];   // acumulador P(qubit=0)
     wire [31:0] acc_one  [0:N_STATES];   // acumulador P(qubit=1)
 
@@ -54,11 +46,6 @@ module probability_calculator #(
     wire [31:0] total_zero = acc_zero[N_STATES];
     wire [31:0] total_one  = acc_one [N_STATES];
 
-    // ----------------------------------------------------------
-    // Passo 3: normaliza para escala Q8 (128 = probabilidade 1.0)
-    // total_zero + total_one = ||ψ||² (soma total das normas²)
-    // prob = total_X * 128 / (total_zero + total_one)
-    // ----------------------------------------------------------
     wire [31:0] total_norm_sq = total_zero + total_one;
 
     // Evita divisão por zero

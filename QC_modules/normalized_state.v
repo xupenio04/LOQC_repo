@@ -8,7 +8,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
 
     localparam N_STATES = 2**NUM_QUBITS;
 
-    // ✅ 16 bits por estado: máx = 127²+127² = 32258, cabe em 16 bits
     wire [15:0] norm_sq [0:N_STATES-1];
 
     genvar i;
@@ -22,10 +21,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
         end
     endgenerate
 
-    // ✅ Soma em árvore explícita com largura suficiente
-    // Máx por estado = 32258; N_STATES estados → precisa de log2(N_STATES)+16 bits
-    // Para NUM_QUBITS <= 8 (256 estados): 16 + 8 = 24 bits é seguro
-    // Usamos 32 bits para folga
     wire [31:0] norm_sum;
     wire [31:0] norm_sq_ext [0:N_STATES-1];
 
@@ -36,7 +31,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
         end
     endgenerate
 
-    // Soma sequencial com wires intermediários (sem múltiplos drivers)
     wire [31:0] partial_sum [0:N_STATES];
     assign partial_sum[0] = 32'b0;
 
@@ -49,7 +43,6 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
 
     assign norm_sum = partial_sum[N_STATES];
 
-    // ✅ sqrt com WIDTH=32, root=32 bits
     wire [31:0] norm_root;
 
     sqrt_int_comb #(.WIDTH(32)) sqrt_inst (
@@ -58,10 +51,8 @@ module normalized_state #(parameter NUM_QUBITS = 1) (
         .rem  ()
     );
 
-    // ✅ norm_out: 16 bits são suficientes (raiz de no máx ~32258*256 ≈ 2^22 → raiz ≤ 2^11)
     assign norm_out = norm_root[15:0];
 
-    // ✅ Normalização de cada estado
     genvar k;
     generate
         for (k = 0; k < N_STATES; k = k + 1) begin : gen_states
